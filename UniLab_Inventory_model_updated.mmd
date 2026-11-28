@@ -1,0 +1,57 @@
+erDiagram
+    STUDENT ||--o{ ISSUANCE : receives
+    EQUIPMENT ||--o{ ISSUANCE : is_issued_in
+    EMPLOYEE ||--o{ ISSUANCE : issues
+    EMPLOYEE o|--o{ ISSUANCE : accepts_return
+
+    STUDENT ||--o{ BOOKING : submits
+    EQUIPMENT ||--o{ BOOKING : requested_for
+    EMPLOYEE o|--o{ BOOKING : reviews
+
+    BOOKING o|--o| ISSUANCE : results_in
+
+    STUDENT {
+        string student_number
+        string full_name
+        string email
+    }
+
+    EMPLOYEE {
+        string employee_number
+        string full_name
+        string email
+    }
+
+    EQUIPMENT {
+        string inventory_number
+        string name
+        string manufacturer
+        string model
+        string category
+        string condition
+        string equipment_status
+    }
+
+    ISSUANCE {
+        datetime issued_at
+        datetime due_at
+        datetime returned_at
+        string issued_condition
+        string returned_condition
+        string issuance_status
+    }
+
+    BOOKING {
+        datetime pickup_at
+        datetime planned_return_at
+        string booking_status
+        datetime created_at
+        datetime reviewed_at
+    }
+
+%% booking_status: pending, approved, rejected, expired, fulfilled
+%% created_at is the server-side submission timestamp used for FIFO ordering.
+%% Equal created_at values need a deterministic tie-breaker; this remains an open design decision.
+%% reviewed_at is populated when an employee records an approval or rejection.
+%% A pending booking has no reviewing employee yet; EMPLOYEE--BOOKING is therefore optional.
+%% Time interval for a booking is [pickup_at, planned_return_at).

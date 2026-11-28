@@ -1,0 +1,108 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam linetype ortho
+
+' Узагальнений актор для ролей, які проходять авторизацію.
+actor "Користувач системи" as User
+actor "Студент" as Student
+actor "Працівник лабораторії" as Employee
+
+' Узагальнення акторів: Student та Employee є різновидами User.
+User <|-- Student
+User <|-- Employee
+
+rectangle "UniLab Inventory" {
+    usecase "UC-01\nАвторизуватися в системі" as UC01
+
+    package "Функції студента" {
+        usecase "UC-02\nПереглянути каталог обладнання" as UC02
+        usecase "UC-03\nПеревірити доступність обладнання" as UC03
+        usecase "UC-04\nПодати заявку на бронювання" as UC04
+        usecase "UC-05\nПереглянути стан заявки" as UC05
+        usecase "UC-06\nПереглянути отримане обладнання" as UC06
+        usecase "UC-07\nПереглянути історію бронювань\nі видач" as UC07
+    }
+
+    package "Функції працівника лабораторії" {
+        usecase "UC-08\nКерувати каталогом обладнання" as UC08
+        usecase "UC-09\nПереглянути чергу заявок" as UC09
+        usecase "UC-10\nРозглянути заявку на бронювання" as UC10
+        usecase "UC-11\nЗареєструвати видачу обладнання" as UC11
+        usecase "UC-12\nЗареєструвати повернення обладнання" as UC12
+        usecase "UC-13\nПереглянути стан обладнання" as UC13
+        usecase "UC-14\nЗмінити технічний стан і статус\nобладнання" as UC14
+        usecase "UC-15\nПереглянути історію операцій" as UC15
+    }
+
+    package "Технічне обслуговування" {
+        usecase "UC-16\nСформувати та передати заявку\nна технічне обслуговування" as UC16
+    }
+}
+
+' Спільна поведінка для двох спеціалізованих акторів.
+User -- UC01
+
+Student -- UC02
+Student -- UC03
+Student -- UC04
+Student -- UC05
+Student -- UC06
+Student -- UC07
+
+Employee -- UC08
+Employee -- UC09
+Employee -- UC10
+Employee -- UC11
+Employee -- UC12
+Employee -- UC13
+Employee -- UC14
+Employee -- UC15
+Employee -- UC16
+
+' UC-10 завжди використовує перегляд черги для вибору наступної заявки.
+UC10 ..> UC09 : <<include>>
+
+' Зміна стану/статусу є необов'язковим продовженням перегляду стану обладнання.
+UC14 ..> UC13 : <<extend>>
+
+note right of UC04
+  Заявка зі статусом pending
+  не резервує обладнання.
+  Після підтвердження працівником
+  бронювання резервує пристрій
+  на весь запитаний інтервал.
+end note
+
+note right of UC10
+  Заявки на один пристрій
+  розглядаються за FIFO.
+  Для різних пристроїв черги
+  обробляються незалежно.
+  Одночасний розгляд однієї черги
+  двома працівниками заборонений.
+end note
+
+note right of UC14
+  Умова розширення UC-13:
+  працівник вирішив змінити
+  технічний стан або статус
+  обладнання після перегляду.
+end note
+
+note right of UC16
+  Працівник ініціює передавання
+  заявки через UniLab Inventory.
+  Зовнішній сервіс лише отримує
+  запит і повертає відповідь,
+  тому не показаний як актор.
+end note
+
+note bottom of User
+  Узагальнений актор:
+  студент і працівник лабораторії
+  успадковують спільну авторизацію.
+end note
+
+@enduml

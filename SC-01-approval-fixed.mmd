@@ -1,0 +1,86 @@
+sequenceDiagram
+    autonumber
+    actor Employee as Працівник лабораторії
+    participant Portal as EmployeePortal
+    participant Service as BookingReviewService
+    participant DB as Database
+
+    %% 1. Отримання актуальної черги заявок
+    Employee->>Portal: Відкриває чергу для equipmentId
+    activate Portal
+    Portal->>Service: getPendingBookings(equipmentId)
+    activate Service
+    Service->>DB: findPendingBookings(equipmentId, created_at ASC)
+    activate DB
+    DB-->>Service: pendingBookings
+    deactivate DB
+    Service-->>Portal: pendingBookings
+    deactivate Service
+    Portal-->>Employee: Відображає заявки у порядку FIFO
+    deactivate Portal
+
+    %% 2. Початок розгляду найстарішої заявки
+    Employee->>Portal: Обирає найстарішу заявку R1
+    activate Portal
+    Portal->>Service: startReview(bookingId, employeeId)
+    activate Service
+    Service->>Service: tryAcquireReviewLock(equipmentId, employeeId) — lockGranted
+
+    Service->>DB: getOldestPendingBooking(equipmentId)
+    activate DB
+    DB-->>Service: oldestBookingId
+    deactivate DB
+    Service->>Service: verifySelectedBookingIsOldest(bookingId, oldestBookingId)
+
+    Service->>DB: findBookingById(bookingId)
+    activate DB
+    DB-->>Service: bookingData(equipmentId, pickup_at, planned_return_at)
+    deactivate DB
+
+    %% 3. Перевірка конфліктів у всьому часовому інтервалі
+    Service->>DB: findBookingConflicts(equipmentId, pickup_at, planned_return_at)
+    activate DB
+    DB-->>Service: noBookingConflicts
+    deactivate DB
+    Service->>DB: findBlockingIssuances(equipmentId, pickup_at, planned_return_at)
+    activate DB
+    DB-->>Service: noBlockingIssuances
+    deactivate DB
+
+    Service-->>Portal: reviewStarted(bookingId, bookingData)
+    deactivate Service
+    Portal-->>Employee: Відображає заявку та доступні рішення
+    deactivate Portal
+
+    %% 4. Підтвердження та збереження рішення
+    Employee->>Portal: Підтверджує заявку
+    activate Portal
+    Portal->>Service: approveBooking(bookingId, employeeId)
+    activate Service
+    Service->>Service: validateReviewOwnershipAndEligibility(bookingId, employeeId)
+    Service->>DB: saveBookingDecision(bookingId, employeeId, "approved", reviewedAt)
+    activate DB
+    DB-->>Service: decisionSaved
+    deactivate DB
+    Note over Service,DB: Заявка отримує статус approved і резервується на весь інтервал, інші pending-заявки залишаються без змін.
+    Service->>Service: releaseReviewLock(equipmentId, employeeId)
+    Service-->>Portal: approvalSuccess
+    deactivate Service
+    Portal-->>Employee: Повідомляє про успішне підтвердження
+    deactivate Portal
+
+    %% 5. Необов'язковий перехід до наступної заявки
+    opt Працівник бажає продовжити розгляд цієї черги
+        Employee->>Portal: Обирає «Наступна заявка»
+        activate Portal
+        Portal->>Service: getPendingBookings(equipmentId)
+        activate Service
+        Service->>DB: findPendingBookings(equipmentId, created_at ASC)
+        activate DB
+        DB-->>Service: актуальніPendingBookings
+        deactivate DB
+        Service-->>Portal: актуальніPendingBookings
+        deactivate Service
+        Portal-->>Employee: Відображає наступну заявку зі статусом pending
+        deactivate Portal
+    end

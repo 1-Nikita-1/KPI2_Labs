@@ -1,0 +1,56 @@
+sequenceDiagram
+    autonumber
+    actor Employee as Працівник лабораторії
+    participant Portal as EmployeePortal
+    participant Service as BookingReviewService
+    participant DB as Database
+
+    Note over Employee,Service: Працівник уже утримує право розгляду черги та вибрав найстарішу заявку зі статусом pending
+
+    Employee->>Portal: Натискає «Підтвердити заявку»
+    activate Portal
+    Portal->>Service: approveBooking(bookingId, employeeId)
+    activate Service
+
+    Service->>DB: findBookingById(bookingId)
+    activate DB
+    DB-->>Service: bookingData(equipmentId, pickupAt, plannedReturnAt)
+    deactivate DB
+
+    Service->>DB: getOldestPendingBooking(equipmentId)
+    activate DB
+    DB-->>Service: oldestBookingId
+    deactivate DB
+    Service->>Service: verifySelectedBookingIsOldest(bookingId, oldestBookingId)
+
+    Service->>DB: findConfirmedBookings(equipmentId)
+    activate DB
+    DB-->>Service: confirmedBookingIntervals
+    deactivate DB
+
+    Service->>DB: findBlockingIssuances(equipmentId, pickupAt, plannedReturnAt)
+    activate DB
+    DB-->>Service: blockingIssuances
+    deactivate DB
+
+    Service->>Service: checkHalfOpenIntervalOverlap(pickupAt, plannedReturnAt, confirmedBookingIntervals, blockingIssuances)
+
+    Note over Service,DB: Попереднє підтверджене бронювання 09:00-12:00 залишається незмінним, а обробка нової заявки не змінює його параметри
+
+    alt Суміжні інтервали 09:00-12:00 та 12:00-15:00 і немає конфлікту з активною видачею
+        Service->>DB: saveBookingDecision(bookingId, employeeId, approved, reviewedAt)
+        activate DB
+        DB-->>Service: decisionSaved
+        deactivate DB
+        Note over Service,DB: Заявка отримує статус approved і резервує обладнання на весь запитаний інтервал
+        Service->>Service: releaseReviewLock(equipmentId, employeeId)
+        Service-->>Portal: approvalSuccess
+        Portal-->>Employee: Повідомляє про успішне підтвердження
+    else Перетин 09:00-12:00 та 11:59-15:00 або конфлікт з активною видачею
+        Service-->>Portal: bookingConflict
+        Portal-->>Employee: Повідомляє про конфлікт часових інтервалів
+        Note over Employee,Service: Заявка залишається pending, резервування не створюється, право розгляду залишається за працівником
+    end
+
+    deactivate Service
+    deactivate Portal

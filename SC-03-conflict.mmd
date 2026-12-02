@@ -1,0 +1,41 @@
+sequenceDiagram
+    autonumber
+    actor Employee as Працівник лабораторії
+    participant Portal as EmployeePortal
+    participant Service as BookingReviewService
+    participant DB as Database
+
+    Note over Employee,Service: Працівник уже утримує право розгляду черги та вибрав найстарішу заявку pending
+
+    Employee->>Portal: Натискає «Підтвердити заявку»
+    activate Portal
+    Portal->>Service: checkBookingAvailability(bookingId)
+    activate Service
+
+    Service->>DB: findBookingById(bookingId)
+    activate DB
+    DB-->>Service: bookingData(equipmentId, pickupAt, plannedReturnAt)
+    deactivate DB
+
+    Service->>DB: findBookingConflicts(equipmentId, pickupAt, plannedReturnAt)
+    activate DB
+    DB-->>Service: confirmedBookingConflicts
+    deactivate DB
+
+    Service->>DB: findBlockingIssuances(equipmentId, pickupAt, plannedReturnAt)
+    activate DB
+    DB-->>Service: blockingIssuances
+    deactivate DB
+
+    alt Виявлено часовий конфлікт
+        Service-->>Portal: bookingConflict(confirmedBookingConflicts, blockingIssuances)
+        Portal-->>Employee: Повідомляє про конфлікт і показує його причину
+        Note over Employee,Service: Заявка залишається pending, резервування не створюється, право розгляду залишається за працівником
+    else Часових конфліктів немає
+        Service-->>Portal: availabilityConfirmed
+        Portal-->>Employee: Повідомляє, що період доступний для бронювання
+        Note over Employee,Service: Право розгляду залишається за працівником до збереження рішення
+    end
+
+    deactivate Service
+    deactivate Portal

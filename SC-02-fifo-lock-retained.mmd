@@ -1,0 +1,74 @@
+sequenceDiagram
+    autonumber
+    actor Employee as Працівник лабораторії
+    participant Portal as EmployeePortal
+    participant Service as BookingReviewService
+    participant DB as Database
+
+    Employee->>Portal: Обирає R2 і натискає «Підтвердити» або «Відхилити»
+    activate Portal
+    Portal->>Service: submitDecisionRequest(bookingIdR2, decision, employeeId)
+    activate Service
+
+    Service->>DB: findBookingById(bookingIdR2)
+    activate DB
+    DB-->>Service: bookingData(equipmentId, bookingStatus, pickupAt, plannedReturnAt)
+    deactivate DB
+
+    Service->>Service: validateBookingPending(bookingStatus)
+
+    alt Заявка має статус pending
+        Service->>Service: tryAcquireReviewLock(equipmentId, employeeId)
+        Service->>DB: getOldestPendingBooking(equipmentId)
+        activate DB
+        DB-->>Service: oldestBookingId = R1
+        deactivate DB
+
+        Service->>Service: verifySelectedBookingIsOldest(bookingIdR2, oldestBookingId)
+
+        alt Вибрана заявка R2 не є найстарішою
+            Service-->>Portal: fifoViolation(oldestBookingId)
+            Portal-->>Employee: Блокує операцію та повідомляє, що спочатку потрібно розглянути R1
+            Note over Service,Portal: Статус R2 залишається pending. Рішення не зберігається. Право розгляду залишається за працівником.
+        else R2 стала найстарішою на момент перевірки
+            alt Працівник обрав відхилення
+                Service->>DB: saveBookingDecision(bookingIdR2, employeeId, rejected, reviewedAt)
+                activate DB
+                DB-->>Service: decisionSaved
+                deactivate DB
+                Service->>Service: releaseReviewLock(equipmentId, employeeId)
+                Service-->>Portal: rejectionSuccess
+                Portal-->>Employee: Повідомляє про збереження відхилення
+            else Працівник обрав підтвердження
+                Service->>DB: findBookingConflicts(equipmentId, pickupAt, plannedReturnAt)
+                activate DB
+                DB-->>Service: confirmedBookingConflicts
+                deactivate DB
+                Service->>DB: findBlockingIssuances(equipmentId, pickupAt, plannedReturnAt)
+                activate DB
+                DB-->>Service: blockingIssuances
+                deactivate DB
+
+                alt Часових конфліктів немає
+                    Service->>DB: saveBookingDecision(bookingIdR2, employeeId, approved, reviewedAt)
+                    activate DB
+                    DB-->>Service: decisionSaved
+                    deactivate DB
+                    Note over Service,DB: Заявка отримує статус approved і резервується на весь запитаний інтервал
+                    Service->>Service: releaseReviewLock(equipmentId, employeeId)
+                    Service-->>Portal: approvalSuccess
+                    Portal-->>Employee: Повідомляє про успішне підтвердження
+                else Виявлено часовий конфлікт
+                    Service-->>Portal: bookingConflict(confirmedBookingConflicts, blockingIssuances)
+                    Portal-->>Employee: Повідомляє про часовий конфлікт
+                    Note over Service,Portal: Статус R2 залишається pending. Резервування не створюється. Право розгляду залишається за працівником.
+                end
+            end
+        end
+    else Заявка вже не має статусу pending
+        Service-->>Portal: bookingNotPending
+        Portal-->>Employee: Повідомляє, що заявка вже не очікує розгляду
+    end
+
+    deactivate Service
+    deactivate Portal

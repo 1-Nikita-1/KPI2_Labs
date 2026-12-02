@@ -1,0 +1,92 @@
+sequenceDiagram
+    autonumber
+    actor Employee as Працівник лабораторії
+    participant Portal as EmployeePortal
+    participant Service as BookingReviewService
+    participant DB as Database
+
+    Note over Employee,Service: Працівник утримує право розгляду черги, заявка є найстаршою pending і має часовий конфлікт
+
+    Employee->>Portal: Натискає «Відхилити заявку»
+    activate Portal
+    Portal->>Service: rejectBooking(bookingId, employeeId)
+    activate Service
+
+    Service->>Service: validateReviewOwnership(equipmentId, employeeId)
+
+    alt Працівник має право розгляду цієї черги
+        Service->>DB: getOldestPendingBooking(equipmentId)
+        activate DB
+        DB-->>Service: oldestBookingId
+        deactivate DB
+
+        Service->>Service: verifySelectedBookingIsOldest(bookingId, oldestBookingId)
+
+        alt Вибрана заявка є найстарішою
+            Service->>DB: saveBookingDecision(bookingId, employeeId, rejected, reviewedAt)
+            activate DB
+            DB-->>Service: decisionSaved
+            deactivate DB
+            Note over Service,DB: Статуси інших заявок не змінюються автоматично
+
+            Service->>Service: releaseReviewLock(equipmentId, employeeId)
+            Service-->>Portal: rejectionSuccess
+            Portal-->>Employee: Повідомляє про успішне відхилення заявки
+
+            opt Працівник бажає перейти до іншої заявки
+                alt Наступна заявка того самого пристрою
+                    Employee->>Portal: Обирає продовження поточної черги
+                    Portal->>Service: startReviewQueue(equipmentId, employeeId)
+                    Service->>Service: tryAcquireReviewLock(equipmentId, employeeId)
+                    alt Право розгляду отримано
+                        Service->>DB: getOldestPendingBooking(equipmentId)
+                        activate DB
+                        DB-->>Service: oldestPendingBookingOrNone
+                        deactivate DB
+                        alt У черзі є заявка pending
+                            Service-->>Portal: reviewGranted(oldestPendingBooking)
+                            Portal-->>Employee: Дозволяє розпочати розгляд наступної заявки
+                        else У черзі немає заявок pending
+                            Service->>Service: releaseReviewLock(equipmentId, employeeId)
+                            Service-->>Portal: noPendingBookings
+                            Portal-->>Employee: Повідомляє, що очікуваних заявок більше немає
+                        end
+                    else Черга вже обробляється іншим працівником
+                        Service-->>Portal: reviewInProgress(equipmentId)
+                        Portal-->>Employee: Повідомляє, що черга вже обробляється
+                    end
+                else Заявка іншого пристрою
+                    Employee->>Portal: Відкриває чергу іншого пристрою
+                    Portal->>Service: startReviewQueue(otherEquipmentId, employeeId)
+                    Service->>Service: tryAcquireReviewLock(otherEquipmentId, employeeId)
+                    alt Інша черга вільна
+                        Service->>DB: getOldestPendingBooking(otherEquipmentId)
+                        activate DB
+                        DB-->>Service: oldestPendingBookingForOtherEquipmentOrNone
+                        deactivate DB
+                        alt У черзі іншого пристрою є заявка pending
+                            Service-->>Portal: reviewGranted(otherEquipmentId, oldestPendingBooking)
+                            Portal-->>Employee: Дозволяє розпочати розгляд черги іншого пристрою
+                        else У черзі іншого пристрою немає заявок pending
+                            Service->>Service: releaseReviewLock(otherEquipmentId, employeeId)
+                            Service-->>Portal: noPendingBookings(otherEquipmentId)
+                            Portal-->>Employee: Повідомляє, що очікуваних заявок для цього пристрою немає
+                        end
+                    else Інша черга вже обробляється
+                        Service-->>Portal: reviewInProgress(otherEquipmentId)
+                        Portal-->>Employee: Повідомляє, що інша черга вже обробляється
+                    end
+                end
+            end
+        else Вибрана заявка не є найстарішою
+            Service-->>Portal: fifoViolation(oldestBookingId)
+            Portal-->>Employee: Повідомляє, що спочатку потрібно розглянути старішу заявку
+            Note over Service,Portal: Рішення не зберігається. Право розгляду залишається за працівником.
+        end
+    else Працівник не має права розгляду цієї черги
+        Service-->>Portal: reviewNotAllowed
+        Portal-->>Employee: Повідомляє, що рішення не збережено
+    end
+
+    deactivate Service
+    deactivate Portal

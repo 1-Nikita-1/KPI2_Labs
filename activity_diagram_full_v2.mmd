@@ -1,0 +1,223 @@
+flowchart TD
+    %% Рольові доріжки Winner та OtherEmployee відповідають працівникам A або B залежно від результату блокування; це не додаткові компоненти системи.
+    Start((Початок)) --> F_Read((Fork: паралельне відкриття черги))
+
+    subgraph InitialEmployees["Працівники A та B"]
+        A1["Працівник A відкриває чергу пристрою"]
+        A2["Працівник A переглядає pending-заявки"]
+        A3["Працівник A ініціює розгляд черги"]
+        B1["Працівник B відкриває чергу того самого пристрою"]
+        B2["Працівник B переглядає pending-заявки"]
+        B3["Працівник B ініціює розгляд черги"]
+    end
+
+    subgraph InitialPortals["EmployeePortalA та EmployeePortalB"]
+        PA1["PortalA надсилає getPendingBookings(equipmentId)"]
+        PA2["PortalA отримує pendingBookings і показує чергу A"]
+        PA3["PortalA надсилає startReviewQueue(equipmentId, A)"]
+        PB1["PortalB надсилає getPendingBookings(equipmentId)"]
+        PB2["PortalB отримує pendingBookings і показує чергу B"]
+        PB3["PortalB надсилає startReviewQueue(equipmentId, B)"]
+        PA4["PortalA отримує reviewGranted"]
+        PA5["PortalA отримує reviewInProgress"]
+        PB4["PortalB отримує reviewGranted"]
+        PB5["PortalB отримує reviewInProgress"]
+    end
+
+    subgraph Winner["Працівник, який має право розгляду поточної черги (A або B)"]
+        W1A["Працівник A отримує право розгляду"]
+        W1B["Працівник B отримує право розгляду"]
+        W2["Обирає заявку для розгляду"]
+        W3["Отримує повідомлення про FIFO-порушення"]
+        W4["Повертається до черги та обирає найстарішу pending-заявку"]
+        W5["Отримує повідомлення про часовий конфлікт"]
+        W6["Обирає відхилити конфліктну заявку"]
+        W7{"Яке рішення приймає працівник?"}
+        W8["Обирає підтвердити заявку"]
+        W9["Обирає відхилити заявку"]
+        W10["Отримує підтвердження збереження рішення"]
+        W11["Отримує право розгляду іншого пристрою"]
+        W12["Переглядає найстарішу pending-заявку іншого пристрою"]
+        W13["Отримує повідомлення, що вибрана заявка вже не очікує розгляду"]
+    end
+
+    subgraph WinnerPortal["EmployeePortal працівника з правом розгляду"]
+        WP1["Приймає вибір заявки"]
+        WP2["Надсилає submitReviewRequest(bookingId, employeeId)"]
+        WP3["Отримує fifoViolation"]
+        WP4["Показує повідомлення про FIFO та найстарішу заявку"]
+        WP5["Отримує bookingConflict"]
+        WP6["Показує інформацію про часовий конфлікт"]
+        WP7["Надсилає approveBooking(bookingId, employeeId)"]
+        WP8["Надсилає rejectBooking(bookingId, employeeId)"]
+        WP9["Отримує decisionSaved"]
+        WP10["Показує результат розгляду"]
+        WP11["Отримує reviewGranted та pendingBookings іншого пристрою"]
+        WP12["Показує чергу та найстарішу заявку іншого пристрою"]
+        WP13["Отримує bookingNotPending"]
+        WP14["Показує, що заявка вже не очікує розгляду"]
+    end
+
+    subgraph OtherEmployee["Працівник без права на поточну чергу (A або B)"]
+        LA1["Працівник B отримує повідомлення, що початкова черга зайнята"]
+        LA2["Працівник B переглядає початкову чергу лише для читання"]
+        LB1["Працівник A отримує повідомлення, що початкова черга зайнята"]
+        LB2["Працівник A переглядає початкову чергу лише для читання"]
+        L3["Обирає інший пристрій"]
+        L4["Отримує повідомлення, що інша черга зайнята"]
+        L5["Переглядає іншу чергу лише для читання"]
+        L6["Отримує повідомлення, що інша черга порожня"]
+    end
+
+    subgraph OtherPortal["EmployeePortal працівника без права на поточну чергу"]
+        LPA1["PortalB приймає reviewInProgress для початкової черги"]
+        LPA2["PortalB показує початкову чергу в режимі лише для читання"]
+        LPB1["PortalA приймає reviewInProgress для початкової черги"]
+        LPB2["PortalA показує початкову чергу в режимі лише для читання"]
+        LP3["Надсилає startReviewQueue(otherEquipmentId, employeeId)"]
+        LP4["Отримує reviewInProgress для іншого пристрою"]
+        LP5["Надсилає getPendingBookings(otherEquipmentId)"]
+        LP6["Отримує pendingBookings іншого пристрою"]
+        LP7["Показує іншу чергу в режимі лише для читання"]
+        LP8["Отримує queueEmpty"]
+        LP9["Показує повідомлення про порожню чергу"]
+    end
+
+    subgraph Service["BookingReviewService"]
+        S1["Приймає getPendingBookings від PortalA"]
+        S2["Приймає getPendingBookings від PortalB"]
+        S3["Запитує pending-заявки для equipmentId та сортує created_at ASC"]
+        S4["Надсилає pendingBookings до PortalA"]
+        S5["Надсилає pendingBookings до PortalB"]
+        S6["Приймає запит на розгляд від A"]
+        S7["Приймає запит на розгляд від B"]
+        S8["Виконує tryAcquireReviewLock(equipmentId, A)"]
+        S9["Виконує tryAcquireReviewLock(equipmentId, B)"]
+        S10{"Який запит першим успішно отримав право?"}
+        S11["Надсилає reviewGranted до PortalA"]
+        S12["Надсилає reviewInProgress до PortalB"]
+        S13["Надсилає reviewGranted до PortalB"]
+        S14["Надсилає reviewInProgress до PortalA"]
+        S15["Приймає submitReviewRequest"]
+        S16["Запитує findBookingById(bookingId)"]
+        S17["Запитує getOldestPendingBooking(equipmentId)"]
+        S18{"Вибрана заявка є найстаршою pending?"}
+        S19["Не змінює заявку, зберігає блокування та надсилає fifoViolation до EmployeePortal"]
+        S20["Формує інтервал [pickup_at, planned_return_at)"]
+        S21["Запитує findBookingConflicts(equipmentId, interval)"]
+        S22["Запитує findBlockingIssuances(equipmentId, interval)"]
+        S23{"Є часовий конфлікт?"}
+        S24["Залишає заявку pending, зберігає блокування та надсилає bookingConflict до EmployeePortal"]
+        S25["Приймає рішення працівника"]
+        S26["Перевіряє право працівника та допустимість рішення"]
+        S27{"Рішення = approved?"}
+        S28["Передає saveBookingDecision з approved та reviewedAt"]
+        S29["Передає saveBookingDecision з rejected та reviewedAt"]
+        S30["Звільняє право розгляду releaseReviewLock"]
+        S31["Надсилає decisionSaved до EmployeePortal"]
+        S32["Приймає startReviewQueue для іншого пристрою"]
+        S33["Виконує tryAcquireReviewLock(otherEquipmentId, employeeId)"]
+        S34{"Право розгляду іншого пристрою отримано?"}
+        S35["Надсилає reviewInProgress до EmployeePortal"]
+        S36["Приймає getPendingBookings у режимі читання"]
+        S37["Запитує pending-заявки іншого пристрою"]
+        S38["Надсилає pendingBookings до EmployeePortal"]
+        S39["Запитує pending-заявки після отримання права"]
+        S40{"Є заявки зі статусом pending?"}
+        S41["Звільняє право розгляду іншого пристрою releaseReviewLock"]
+        S42["Надсилає queueEmpty до EmployeePortal"]
+        S43["Надсилає reviewGranted та pendingBookings до EmployeePortal"]
+        S44{"Вибрана заявка досі має статус pending?"}
+        S45["Не змінює заявку, зберігає блокування та надсилає bookingNotPending; іншу заявку автоматично не призначає"]
+    end
+
+    subgraph Database["Database"]
+        D1["Повертає pending-заявки для equipmentId"]
+        D2["Повертає bookingData, equipmentId та bookingStatus"]
+        D3["Повертає найстарішу заявку зі статусом pending"]
+        D4["Отримує запит findBookingConflicts"]
+        D5["Повертає підтверджені бронювання"]
+        D6["Отримує запит findBlockingIssuances"]
+        D7["Повертає активні видачі"]
+        D8["Зберігає approved, employeeId та reviewedAt і резервує весь інтервал"]
+        D9["Зберігає rejected, employeeId та reviewedAt без резервування"]
+        D10["Не змінює статуси інших заявок"]
+        D11["Повертає pending-заявки іншого пристрою, created_at ASC"]
+        D12["Повертає pending-заявки іншого пристрою, created_at ASC"]
+    end
+
+    %% Початкове паралельне відкриття та перегляд черги
+    F_Read --> A1
+    F_Read --> B1
+    A1 --> PA1 --> S1
+    B1 --> PB1 --> S2
+    S1 --> J_ReadRequests((Join: запити на перегляд отримано))
+    S2 --> J_ReadRequests
+    J_ReadRequests --> S3 --> D1
+    D1 --> S4 --> PA2 --> A2
+    D1 --> S5 --> PB2 --> B2
+    A2 --> J_Read((Join: обидва працівники переглянули чергу))
+    B2 --> J_Read
+
+    %% Конкурентні запити на право розгляду
+    J_Read --> F_Requests((Fork: паралельні запити на розгляд))
+    F_Requests --> A3 --> PA3 --> S6
+    F_Requests --> B3 --> PB3 --> S7
+    S6 --> J_ReviewRequests((Join: обидва запити надійшли))
+    S7 --> J_ReviewRequests
+    J_ReviewRequests --> F_Locks((Fork: паралельні спроби блокування))
+    F_Locks --> S8 --> J_LockResults((Join: результати блокування))
+    F_Locks --> S9 --> J_LockResults
+    J_LockResults --> S10
+
+    %% Випадок, коли працівник A отримав право першим
+    S10 -- "A отримав право першим" --> F_A_Notifications((Fork: повідомити обох працівників))
+    F_A_Notifications --> S11 --> PA4 --> W1A
+    F_A_Notifications --> S12 --> PB5 --> LPA1 --> LA1 --> LPA2 --> LA2
+    W1A --> J_A_Notifications((Join: обидва працівники отримали результат))
+    LA2 --> J_A_Notifications
+    J_A_Notifications --> M_A((Merge: результат конкуренції A))
+
+    %% Випадок, коли працівник B отримав право першим
+    S10 -- "B отримав право першим" --> F_B_Notifications((Fork: повідомити обох працівників))
+    F_B_Notifications --> S13 --> PB4 --> W1B
+    F_B_Notifications --> S14 --> PA5 --> LPB1 --> LB1 --> LPB2 --> LB2
+    W1B --> J_B_Notifications((Join: обидва працівники отримали результат))
+    LB2 --> J_B_Notifications
+    J_B_Notifications --> M_B((Merge: результат конкуренції B))
+
+    %% Паралельна подальша робота переможця та працівника без права
+    M_A --> M_Outcome((Merge: результат початкового блокування))
+    M_B --> M_Outcome
+    M_Outcome --> F_Roles((Fork: паралельна подальша робота))
+    F_Roles --> W2
+    F_Roles --> L3
+
+    %% Основний процес розгляду заявки працівником із правом
+    W2 --> WP1 --> WP2 --> S15
+    S15 --> S16 --> D2 --> S44
+    S44 -- "Ні, заявка вже не pending" --> S45 --> WP13 --> WP14 --> W13 --> BookingNotPendingEnd((Кінець гілки: потрібне окреме рішення щодо наступної заявки))
+    S44 -- "Так, заявка pending" --> S17 --> D3 --> S18
+    S18 -- "Ні" --> S19 --> WP3 --> WP4 --> W3 --> W4
+    W4 --> W2
+    S18 -- "Так" --> S20 --> S21 --> D4 --> D5 --> S22 --> D6 --> D7 --> S23
+    S23 -- "Так, конфлікт є" --> S24 --> WP5 --> WP6 --> W5 --> W6 --> WP8
+    S23 -- "Ні, конфлікту немає" --> W7
+    W7 -- "Підтвердити" --> W8 --> WP7
+    W7 -- "Відхилити" --> W9 --> WP8
+    WP7 --> S25
+    WP8 --> S25
+    S25 --> S26 --> S27
+    S27 -- "Так" --> S28 --> D8
+    S27 -- "Ні" --> S29 --> D9
+    D8 --> D10
+    D9 --> D10
+    D10 --> S30 --> S31 --> WP9 --> WP10 --> W10 --> End((Кінець розгляду поточної заявки))
+
+    %% Працівник без права пробує відкрити чергу іншого пристрою
+    L3 --> LP3 --> S32 --> S33 --> S34
+    S34 -- "Ні, черга зайнята" --> S35 --> LP4 --> L4
+    L4 --> LP5 --> S36 --> S37 --> D11 --> S38 --> LP6 --> LP7 --> L5 --> ReadOnlyEnd((Завершення перегляду лише для читання))
+    S34 -- "Так, право отримано" --> S39 --> D12 --> S40
+    S40 -- "Ні, заявок немає" --> S41 --> S42 --> LP8 --> LP9 --> L6 --> EmptyEnd((Завершення: черга порожня))
+    S40 -- "Так, є pending-заявки" --> S43 --> WP11 --> WP12 --> W11 --> W12 --> W2

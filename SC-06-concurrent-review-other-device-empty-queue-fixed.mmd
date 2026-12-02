@@ -1,0 +1,229 @@
+sequenceDiagram
+    autonumber
+    actor EmployeeA as Працівник A
+    participant PortalA as EmployeePortal A
+    actor EmployeeB as Працівник B
+    participant PortalB as EmployeePortal B
+    participant Service as BookingReviewService
+    participant DB as Database
+
+    Note over EmployeeA,DB: Обидва працівники відкривають чергу тієї самої одиниці обладнання
+
+    EmployeeA->>PortalA: Відкриває чергу equipmentId
+    activate PortalA
+    PortalA->>Service: getPendingBookings(equipmentId)
+    activate Service
+    Service->>DB: findPendingBookings(equipmentId, created_at ASC)
+    activate DB
+    DB-->>Service: pendingBookings
+    deactivate DB
+    Service-->>PortalA: pendingBookings
+    deactivate Service
+    PortalA-->>EmployeeA: Відображає заявки R1 та R2
+    deactivate PortalA
+
+    EmployeeB->>PortalB: Відкриває чергу equipmentId
+    activate PortalB
+    PortalB->>Service: getPendingBookings(equipmentId)
+    activate Service
+    Service->>DB: findPendingBookings(equipmentId, created_at ASC)
+    activate DB
+    DB-->>Service: pendingBookings
+    deactivate DB
+    Service-->>PortalB: pendingBookings
+    deactivate Service
+    PortalB-->>EmployeeB: Відображає заявки R1 та R2
+    deactivate PortalB
+
+    activate PortalA
+    activate PortalB
+    activate Service
+
+    Note over Service,DB: Кожен початковий запит виконує одну спробу отримати блокування. Перемагає перша успішна спроба.
+
+    par Запит працівника A
+        EmployeeA->>PortalA: Починає розгляд черги
+        PortalA->>Service: startReviewQueue(equipmentId, employeeAId)
+        Service->>Service: tryAcquireReviewLock(equipmentId, employeeAId)
+    and Запит працівника B
+        EmployeeB->>PortalB: Починає розгляд черги
+        PortalB->>Service: startReviewQueue(equipmentId, employeeBId)
+        Service->>Service: tryAcquireReviewLock(equipmentId, employeeBId)
+    end
+
+    alt Першим право отримав працівник A
+        Service-->>PortalA: reviewGranted
+        Service-->>PortalB: reviewInProgress
+        PortalA-->>EmployeeA: Дозволяє розпочати розгляд
+        PortalB-->>EmployeeB: Повідомляє, що ця черга вже обробляється
+
+        Service->>DB: getOldestPendingBooking(equipmentId)
+        activate DB
+        DB-->>Service: bookingR1
+        deactivate DB
+        Service-->>PortalA: reviewStarted(bookingR1)
+        PortalA-->>EmployeeA: Відображає найстарішу заявку R1
+
+        EmployeeB->>PortalB: Оновлює чергу для перегляду
+        PortalB->>Service: getPendingBookings(equipmentId)
+        Service->>DB: findPendingBookings(equipmentId, created_at ASC)
+        activate DB
+        DB-->>Service: pendingBookings
+        deactivate DB
+        Service-->>PortalB: pendingBookingsReadOnly
+        PortalB-->>EmployeeB: Відображає чергу без можливості приймати рішення
+
+        opt Працівник B бажає розглядати інший пристрій
+            EmployeeB->>PortalB: Відкриває чергу іншого пристрою
+            PortalB->>Service: startReviewQueue(otherEquipmentId, employeeBId)
+            Service->>Service: tryAcquireReviewLock(otherEquipmentId, employeeBId)
+            alt Блокування іншої черги отримано
+                Service->>DB: getOldestPendingBooking(otherEquipmentId)
+                activate DB
+                DB-->>Service: oldestPendingBookingForOtherEquipmentOrNone
+                deactivate DB
+                alt Для іншого пристрою є заявка pending
+                    Service-->>PortalB: reviewGranted(otherEquipmentId, oldestPendingBookingForOtherEquipment)
+                    PortalB-->>EmployeeB: Дозволяє розпочати окремий розгляд
+                else Для іншого пристрою немає заявок pending
+                    Service->>Service: releaseReviewLock(otherEquipmentId, employeeBId)
+                    Service-->>PortalB: noPendingBookings(otherEquipmentId)
+                    PortalB-->>EmployeeB: Повідомляє, що для іншого пристрою немає очікуваних заявок
+                end
+            else Інша черга вже обробляється
+                Service-->>PortalB: reviewInProgress(otherEquipmentId)
+                PortalB-->>EmployeeB: Повідомляє, що інша черга зайнята
+            end
+        end
+
+        EmployeeA->>PortalA: Приймає рішення щодо R1
+        PortalA->>Service: saveBookingDecision(R1, employeeAId, decision, reviewedAt)
+        Service->>DB: persistBookingDecision(R1, employeeAId, decision, reviewedAt)
+        activate DB
+        DB-->>Service: decisionSaved
+        deactivate DB
+        Service->>Service: releaseReviewLock(equipmentId, employeeAId)
+        Service-->>PortalA: decisionSaved
+        PortalA-->>EmployeeA: Повідомляє про збереження рішення
+
+    else Першим право отримав працівник B
+        Service-->>PortalB: reviewGranted
+        Service-->>PortalA: reviewInProgress
+        PortalB-->>EmployeeB: Дозволяє розпочати розгляд
+        PortalA-->>EmployeeA: Повідомляє, що ця черга вже обробляється
+
+        Service->>DB: getOldestPendingBooking(equipmentId)
+        activate DB
+        DB-->>Service: bookingR1
+        deactivate DB
+        Service-->>PortalB: reviewStarted(bookingR1)
+        PortalB-->>EmployeeB: Відображає найстарішу заявку R1
+
+        EmployeeA->>PortalA: Оновлює чергу для перегляду
+        PortalA->>Service: getPendingBookings(equipmentId)
+        Service->>DB: findPendingBookings(equipmentId, created_at ASC)
+        activate DB
+        DB-->>Service: pendingBookings
+        deactivate DB
+        Service-->>PortalA: pendingBookingsReadOnly
+        PortalA-->>EmployeeA: Відображає чергу без можливості приймати рішення
+
+        opt Працівник A бажає розглядати інший пристрій
+            EmployeeA->>PortalA: Відкриває чергу іншого пристрою
+            PortalA->>Service: startReviewQueue(otherEquipmentId, employeeAId)
+            Service->>Service: tryAcquireReviewLock(otherEquipmentId, employeeAId)
+            alt Блокування іншої черги отримано
+                Service->>DB: getOldestPendingBooking(otherEquipmentId)
+                activate DB
+                DB-->>Service: oldestPendingBookingForOtherEquipmentOrNone
+                deactivate DB
+                alt Для іншого пристрою є заявка pending
+                    Service-->>PortalA: reviewGranted(otherEquipmentId, oldestPendingBookingForOtherEquipment)
+                    PortalA-->>EmployeeA: Дозволяє розпочати окремий розгляд
+                else Для іншого пристрою немає заявок pending
+                    Service->>Service: releaseReviewLock(otherEquipmentId, employeeAId)
+                    Service-->>PortalA: noPendingBookings(otherEquipmentId)
+                    PortalA-->>EmployeeA: Повідомляє, що для іншого пристрою немає очікуваних заявок
+                end
+            else Інша черга вже обробляється
+                Service-->>PortalA: reviewInProgress(otherEquipmentId)
+                PortalA-->>EmployeeA: Повідомляє, що інша черга зайнята
+            end
+        end
+
+        EmployeeB->>PortalB: Приймає рішення щодо R1
+        PortalB->>Service: saveBookingDecision(R1, employeeBId, decision, reviewedAt)
+        Service->>DB: persistBookingDecision(R1, employeeBId, decision, reviewedAt)
+        activate DB
+        DB-->>Service: decisionSaved
+        deactivate DB
+        Service->>Service: releaseReviewLock(equipmentId, employeeBId)
+        Service-->>PortalB: decisionSaved
+        PortalB-->>EmployeeB: Повідомляє про збереження рішення
+    end
+
+    deactivate Service
+    deactivate PortalA
+    deactivate PortalB
+
+    alt Право першим отримав працівник A, тому B повторює спробу
+        EmployeeB->>PortalB: Повторно починає розгляд черги equipmentId
+        activate PortalB
+        PortalB->>Service: startReviewQueue(equipmentId, employeeBId)
+        activate Service
+        Service->>Service: tryAcquireReviewLock(equipmentId, employeeBId)
+        alt Блокування вдалося отримати
+            Service->>DB: getOldestPendingBooking(equipmentId)
+            activate DB
+            DB-->>Service: oldestPendingBookingOrNone
+            deactivate DB
+            alt R2 досі має статус pending і залишається найстарішою
+                Service-->>PortalB: reviewStarted(R2)
+                PortalB-->>EmployeeB: Відображає наступну заявку R2
+            else Черга більше не містить заявок pending
+                Service->>Service: releaseReviewLock(equipmentId, employeeBId)
+                Service-->>PortalB: noPendingBookings
+                PortalB-->>EmployeeB: Повідомляє, що доступних заявок немає
+            else R2 вже не pending, але є інша заявка pending (наприклад R3)
+                Service-->>PortalB: queueChanged(R2NotPending, nextRequestNotAssigned)
+                PortalB-->>EmployeeB: Повідомляє, що R2 недоступна, а черга змінилася
+                Note over PortalB,Service: Автоматичний перехід до R3 не визначений специфікацією. Блокування залишається за працівником до збереження рішення
+            end
+        else Блокування вже отримав інший працівник
+            Service-->>PortalB: reviewInProgress
+            PortalB-->>EmployeeB: Повідомляє, що черга вже обробляється
+        end
+        deactivate Service
+        deactivate PortalB
+    else Право першим отримав працівник B, тому A повторює спробу
+        EmployeeA->>PortalA: Повторно починає розгляд черги equipmentId
+        activate PortalA
+        PortalA->>Service: startReviewQueue(equipmentId, employeeAId)
+        activate Service
+        Service->>Service: tryAcquireReviewLock(equipmentId, employeeAId)
+        alt Блокування вдалося отримати
+            Service->>DB: getOldestPendingBooking(equipmentId)
+            activate DB
+            DB-->>Service: oldestPendingBookingOrNone
+            deactivate DB
+            alt R2 досі має статус pending і залишається найстарішою
+                Service-->>PortalA: reviewStarted(R2)
+                PortalA-->>EmployeeA: Відображає наступну заявку R2
+            else Черга більше не містить заявок pending
+                Service->>Service: releaseReviewLock(equipmentId, employeeAId)
+                Service-->>PortalA: noPendingBookings
+                PortalA-->>EmployeeA: Повідомляє, що доступних заявок немає
+            else R2 вже не pending, але є інша заявка pending (наприклад R3)
+                Service-->>PortalA: queueChanged(R2NotPending, nextRequestNotAssigned)
+                PortalA-->>EmployeeA: Повідомляє, що R2 недоступна, а черга змінилася
+                Note over PortalA,Service: Автоматичний перехід до R3 не визначений специфікацією. Блокування залишається за працівником до збереження рішення
+            end
+        else Блокування вже отримав інший працівник
+            Service-->>PortalA: reviewInProgress
+            PortalA-->>EmployeeA: Повідомляє, що черга вже обробляється
+        end
+        deactivate Service
+        deactivate PortalA
+    end
+
+    Note over PortalA,PortalB: Блокування стосується лише equipmentId. Інші черги залишаються незалежними

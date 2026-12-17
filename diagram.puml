@@ -1,0 +1,141 @@
+@startuml
+title Компонентна діаграма UniLab Inventory
+
+top to bottom direction
+skinparam componentStyle uml2
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam linetype ortho
+skinparam nodesep 30
+skinparam ranksep 38
+skinparam defaultTextAlignment center
+skinparam wrapWidth 175
+skinparam maxMessageSize 150
+skinparam ArrowThickness 1
+
+actor "Студент" as Student
+actor "Працівник\nлабораторії" as Employee
+
+package "UniLab Inventory" as System {
+
+    ' Користувацькі інтерфейси є частиною системи
+    package "Користувацькі інтерфейси" as UserInterfaces {
+        component "StudentPortal\nКабінет студента" as StudentPortal
+        component "EmployeePortal\nКабінет працівника" as EmployeePortal
+
+        StudentPortal -[hidden]right-> EmployeePortal
+    }
+
+    interface "HTTP API in" as HttpApi
+
+    package "API Layer" as ApiLayer {
+        component "Router" as Router
+
+        together {
+            component "BookingController" as BookingController
+            component "EquipmentController" as EquipmentController
+            component "IssuanceController" as IssuanceController
+            component "BookingReviewController" as BookingReviewController
+        }
+
+        Router -[hidden]down-> BookingController
+        BookingController -[hidden]right-> EquipmentController
+        EquipmentController -[hidden]right-> IssuanceController
+        IssuanceController -[hidden]right-> BookingReviewController
+    }
+
+    package "Services Layer" as ServicesLayer {
+        together {
+            component "BookingService" as BookingService
+            component "EquipmentService" as EquipmentService
+            component "IssuanceService" as IssuanceService
+            component "BookingReviewService\nFIFO, часові конфлікти\nАктивні видачі, ексклюзивний розгляд" as BookingReviewService
+        }
+
+        BookingService -[hidden]right-> EquipmentService
+        EquipmentService -[hidden]right-> IssuanceService
+        IssuanceService -[hidden]right-> BookingReviewService
+    }
+
+    package "Data Access Layer" as DataAccessLayer {
+        together {
+            component "StudentRepository\nДані студентів" as StudentRepository
+            component "EquipmentRepository\nДані обладнання" as EquipmentRepository
+            component "BookingRepository\nДані бронювань" as BookingRepository
+            component "EmployeeRepository\nДані працівників" as EmployeeRepository
+            component "IssuanceRepository\nДані видачі та повернення" as IssuanceRepository
+        }
+
+        StudentRepository -[hidden]right-> EquipmentRepository
+        EquipmentRepository -[hidden]right-> BookingRepository
+        BookingRepository -[hidden]right-> EmployeeRepository
+        EmployeeRepository -[hidden]right-> IssuanceRepository
+    }
+
+    interface "Data Access out" as DataAccess
+    database "UniLab Database" as Database
+
+    ' Фіксуємо порядок усередині системи: інтерфейси -> API -> Services -> Data Access -> Database
+    UserInterfaces -[hidden]down-> HttpApi
+    HttpApi -[hidden]down-> ApiLayer
+    ApiLayer -[hidden]down-> ServicesLayer
+    ServicesLayer -[hidden]down-> DataAccessLayer
+    DataAccessLayer -[hidden]down-> DataAccess
+    DataAccess -[hidden]down-> Database
+
+    ' Вхідні запити надходять через HTTP API in до Router
+    HttpApi -- Router
+    Router --> BookingController
+    Router --> EquipmentController
+    Router --> IssuanceController
+    Router --> BookingReviewController
+
+    ' Контролери викликають відповідні сервіси
+    BookingController --> BookingService
+    EquipmentController --> EquipmentService
+    IssuanceController --> IssuanceService
+    BookingReviewController --> BookingReviewService
+
+    ' Сервіси звертаються до репозиторіїв потрібних сутностей
+    BookingService --> StudentRepository
+    BookingService --> EquipmentRepository
+    BookingService --> BookingRepository
+
+    EquipmentService --> EquipmentRepository
+
+    IssuanceService --> StudentRepository
+    IssuanceService --> EmployeeRepository
+    IssuanceService --> EquipmentRepository
+    IssuanceService --> BookingRepository
+    IssuanceService --> IssuanceRepository
+
+    BookingReviewService --> EmployeeRepository
+    BookingReviewService --> EquipmentRepository
+    BookingReviewService --> BookingRepository
+    BookingReviewService --> IssuanceRepository
+
+    ' Усі репозиторії використовують спільний інтерфейс доступу до даних
+    DataAccessLayer ..> DataAccess
+    DataAccess -- Database
+
+}
+
+' Примітка про ремонт розташована поза межею UniLab Inventory
+note right of System
+    Детальний облік ремонту обладнання
+    знаходиться поза межами системи.
+    Окрема зовнішня інтеграція не визначена.
+end note
+
+' Кожен користувач працює через власний інтерфейс
+Student --> StudentPortal
+Employee --> EmployeePortal
+
+' Обидва інтерфейси надсилають запити до системи через HTTP API in
+StudentPortal ..> HttpApi
+EmployeePortal ..> HttpApi
+
+' Підтримуємо акуратне розташування зовнішніх акторів
+Student -[hidden]down-> Employee
+
+@enduml
